@@ -64,23 +64,39 @@ const styles = StyleSheet.create({
   moveTitleArrow: { width: 15, height: 15, marginTop: 2 },
   moveMeta: { fontSize: 8.5, color: "#8A8378", marginTop: 7, lineHeight: 1.5 },
   metaBold: { color: "#5C574F", fontWeight: 500 },
+  // A plain fixed-height spacer (rendered as its own sibling element
+  // before each room-group past the first — see roomSpacer's usage
+  // below), not margin. Root cause, confirmed via true page
+  // rasterization (fitz/PyMuPDF's get_pixmap — react-pdf's own preview
+  // and a naive text-extraction check both read as fine when the real
+  // render wasn't): the grid below used flexWrap:"wrap", and react-pdf's
+  // `wrap` (page-break-eligibility) prop and CSS `flexWrap` interact
+  // badly in this library — matching several known upstream issues
+  // (diegomura/react-pdf #1456, #206, #430) — corrupting the *measured*
+  // height of the wrapped row grid, so whatever sibling came after it
+  // (this header) got positioned as if the grid had no height at all,
+  // landing on top of the previous row's own caption text. No amount of
+  // margin/height/wrap-prop tweaking on the header or its neighbours
+  // fixed this (7 different attempts, verified with the same
+  // rasterization method each time) — only removing flexWrap entirely
+  // (see the manual row-chunking below) did. This component is shared
+  // with the real, non-demo PDF export, so the bug affected every real
+  // user's export too, not just the demo, whenever a room had enough
+  // items to actually wrap onto a second row.
+  roomSpacer: { height: 24 },
   roomHeader: {
     fontSize: 8,
     fontWeight: 500,
     color: "#A09890",
     letterSpacing: 0.6,
     textTransform: "uppercase",
-    // The first room header (right after the page's own bordered header
-    // block) reads fine at any margin — that border already does the
-    // visual separating. Every room after the first has nothing but this
-    // margin to signal "new section", and 14 read as glued to the grid
-    // above it regardless of how many items were in that row (reported
-    // live: real user-visible bug, this component is shared with the
-    // real, non-demo PDF export).
-    marginTop: 24,
     marginBottom: 6,
   },
-  grid: { flexDirection: "row", flexWrap: "wrap", gap: GRID_GAP, marginBottom: 4 },
+  // No flexWrap — see roomSpacer's comment. Rows are now chunked
+  // manually in JS (COLUMNS per row) and rendered as plain, unwrapped
+  // flexDirection:"row" Views instead.
+  grid: { marginBottom: 4 },
+  gridRow: { flexDirection: "row", gap: GRID_GAP, marginBottom: GRID_GAP },
   card: { width: CARD_WIDTH, borderRadius: 6, backgroundColor: "#EDEAE2", overflow: "hidden" },
   // An explicit height (not aspectRatio) — cheap insurance against Yoga
   // mis-measuring a grid item's height before the container's own total
@@ -186,6 +202,14 @@ function ItemCardPdf({ item }: { item: PdfThingItem }) {
   );
 }
 
+function chunk<T>(items: T[], size: number): T[][] {
+  const rows: T[][] = [];
+  for (let i = 0; i < items.length; i += size) {
+    rows.push(items.slice(i, i + size));
+  }
+  return rows;
+}
+
 export function ThingsDocument({
   userEmail,
   currentPropertyName,
@@ -198,14 +222,26 @@ export function ThingsDocument({
   groups,
   forceSinglePage,
 }: ThingsDocumentProps) {
-  const groupViews = groups.map((group) => (
-    <View key={group.key} wrap={forceSinglePage ? false : group.items.length > MAX_ITEMS_TO_KEEP_TOGETHER}>
+  const groupViews = groups.map((group, i) => (
+    <View
+      key={group.key}
+      wrap={forceSinglePage ? false : group.items.length > MAX_ITEMS_TO_KEEP_TOGETHER}
+    >
+      {/* Skipped before the very first group — the page's own bordered
+          header block right above it already does the visual separating,
+          same reasoning the mockup's own .room-header:first-of-type rule
+          (a smaller, not larger, adjustment there) reflects. */}
+      {i > 0 && <View style={styles.roomSpacer} />}
       <Text style={styles.roomHeader}>
         {group.areaName ? `${group.areaName} · ${group.roomName}` : group.roomName}
       </Text>
       <View style={styles.grid}>
-        {group.items.map((item) => (
-          <ItemCardPdf key={item.id} item={item} />
+        {chunk(group.items, COLUMNS).map((row, ri) => (
+          <View key={ri} style={styles.gridRow}>
+            {row.map((item) => (
+              <ItemCardPdf key={item.id} item={item} />
+            ))}
+          </View>
         ))}
       </View>
     </View>
