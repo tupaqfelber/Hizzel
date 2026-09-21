@@ -70,7 +70,14 @@ const styles = StyleSheet.create({
     color: "#A09890",
     letterSpacing: 0.6,
     textTransform: "uppercase",
-    marginTop: 14,
+    // The first room header (right after the page's own bordered header
+    // block) reads fine at any margin — that border already does the
+    // visual separating. Every room after the first has nothing but this
+    // margin to signal "new section", and 14 read as glued to the grid
+    // above it regardless of how many items were in that row (reported
+    // live: real user-visible bug, this component is shared with the
+    // real, non-demo PDF export).
+    marginTop: 24,
     marginBottom: 6,
   },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: GRID_GAP, marginBottom: 4 },
